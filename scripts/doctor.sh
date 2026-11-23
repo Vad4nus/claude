@@ -66,6 +66,11 @@ if security find-generic-password -s vad4nus-jira-server >/dev/null 2>&1; then
 else
   gap "Jira PAT" "fetch-server-jira-tasks" "security add-generic-password -U -s vad4nus-jira-server -a jira -w" optional
 fi
+if security find-generic-password -s vad4nus-jira-cloud >/dev/null 2>&1; then
+  ok "Jira Cloud token" "Keychain item vad4nus-jira-cloud"
+else
+  gap "Jira Cloud token" "fetch-cloud-jira-tasks" "token from https://id.atlassian.com/manage-profile/security/api-tokens, then security add-generic-password -U -s vad4nus-jira-cloud -a <your Atlassian email> -w" optional
+fi
 
 echo
 [ "$missing" -eq 0 ] && echo "All required items present." || echo "$missing required item(s) missing."

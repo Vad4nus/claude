@@ -1,6 +1,6 @@
 {
   "name": "vad4nus",
-  "description": "Number of skills: research-codebase, create-plan, plan-status, plan-archive, implement-plan, validate-plan, caveman, tdd, cross-model-deliberation, kmp-verify, ios-run, ios-qa, ios-testflight, ios-appstoreconnect, fetch-server-jira-tasks, thermo-nuclear-code-quality-review, orchestrate",
+  "description": "Number of skills: research-codebase, create-plan, plan-status, plan-archive, implement-plan, validate-plan, caveman, tdd, cross-model-deliberation, kmp-verify, ios-run, ios-qa, ios-testflight, ios-appstoreconnect, fetch-server-jira-tasks, fetch-cloud-jira-tasks, thermo-nuclear-code-quality-review, orchestrate",
   "author": {
     "name": "Vadim Danilenko"
   },
@@ -17,6 +17,17 @@
       "title": "Jira Project Key(s)",
       "description": "Project key or comma-separated list of project keys to filter issues (leave empty for all projects)"
     },
+    "jira_cloud_url": {
+      "type": "string",
+      "title": "Jira Cloud URL",
+      "description": "Jira Cloud site; any link on it works, only the host is used",
+      "default": "https://dfuture.atlassian.net"
+    },
+    "jira_cloud_project": {
+      "type": "string",
+      "title": "Jira Cloud Project Key(s)",
+      "description": "Project key or comma-separated list of project keys to filter Cloud issues (leave empty for all projects)"
+    },
     "jira_download_dir": {
       "type": "string",
       "title": "Download Directory",
@@ -27,10 +38,31 @@
   "mcpServers": {
     "jira-server": {
       "command": "${HOME}/.local/bin/uv",
-      "args": ["run", "--quiet", "--script", "${CLAUDE_PLUGIN_ROOT}/mcp/jira_server.py"],
+      "args": [
+        "run",
+        "--quiet",
+        "--script",
+        "${CLAUDE_PLUGIN_ROOT}/mcp/jira_server.py"
+      ],
       "env": {
+        "JIRA_KIND": "server",
         "JIRA_URL": "${user_config.jira_server_url}",
         "JIRA_PROJECT": "${user_config.jira_server_project}",
+        "JIRA_DOWNLOAD_DIR": "${user_config.jira_download_dir}"
+      }
+    },
+    "jira-cloud": {
+      "command": "${HOME}/.local/bin/uv",
+      "args": [
+        "run",
+        "--quiet",
+        "--script",
+        "${CLAUDE_PLUGIN_ROOT}/mcp/jira_server.py"
+      ],
+      "env": {
+        "JIRA_KIND": "cloud",
+        "JIRA_URL": "${user_config.jira_cloud_url}",
+        "JIRA_PROJECT": "${user_config.jira_cloud_project}",
         "JIRA_DOWNLOAD_DIR": "${user_config.jira_download_dir}"
       }
     }

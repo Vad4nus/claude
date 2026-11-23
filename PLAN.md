@@ -145,6 +145,11 @@ New skill `/vad4nus:ios-testflight <Staging|StagingNext|Prod> <version> (<build>
 - AXe 2.0.4 on this Intel Mac with Xcode 26.3: `describe-ui` and `tap --label` work, `--agent` mode fails with observationFailed, `--minimal-keys` does not exist.
 - Untested: `${HOME}` expansion in the plugin MCP command (check the Jira server after a restart), a full ios-qa run.
 
+## Phase 15: Jira Cloud — 2026-11-23
+
+- `mcp/jira_server.py` runs twice: `jira-server` and `jira-cloud` (`JIRA_KIND`). Cloud: `jira_cloud_url` (default `https://dfuture.atlassian.net`, only the host is used) and `jira_cloud_project` in userConfig; Basic auth from Keychain `vad4nus-jira-cloud` (account = Atlassian email, password = API token); list via `/rest/api/2/search/jql` with `nextPageToken`. New skill `fetch-cloud-jira-tasks`.
+- Self-test covers `site_root` and the Keychain account parse. Live: no-token message checked against dfuture.atlassian.net; a real list and download need the user's token.
+
 ## Still open
 
 - First real `/vad4nus:orchestrate` run in a fresh session: does `start_session` share the worktree and take a slash command as the first message, do turn-end notices arrive, does each marker show up in `list_events`.
@@ -153,5 +158,5 @@ New skill `/vad4nus:ios-testflight <Staging|StagingNext|Prod> <version> (<build>
 - First real `/vad4nus:ios-run staging-next` run (an iOS build, so only when asked), and one with `--real` (added 2026-10-14: `devicectl` lists connected devices, build with `-allowProvisioningUpdates`, install and launch through `devicectl`, a process check instead of a screenshot).
 - First real `/vad4nus:implement-plan` run with `<finish>`: check that validate-plan is read from the sibling file, the review agent gets the rubric path, and the fix loops stay bounded.
 - First real `/vad4nus:ios-testflight` run. Untested: prod through the CLI, a build number other than 1 (the notification extension hardcodes `CFBundleVersion` 1), and re-uploading an existing version and build.
-- Jira Cloud: add `fetch-cloud-jira-tasks` as a separate commit once Server is proven.
+- Jira Cloud: first real list and download with a token (attachment redirect to api.media.atlassian.com, sprint field on Cloud).
 - Jira Server fetch: the mid-download interruption check (previous folder survives) is not exercised yet.

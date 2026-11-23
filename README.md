@@ -98,3 +98,32 @@ Downloads the full issue to `~/Jira/<host>/WL-123/`:
 - `attachments/` — every attachment
 
 Then suggests `/vad4nus:create-plan ~/Jira/<host>/WL-123/ticket.md`.
+
+## Jira Cloud
+
+The same MCP script as Jira Server, started a second time as `jira-cloud` (`JIRA_KIND=cloud`). Commands: `/vad4nus:fetch-cloud-jira-tasks` (list) and `/vad4nus:fetch-cloud-jira-tasks ABC-123` (download to `~/Jira/<site host>/ABC-123/`).
+
+### Config
+
+| Field | Default | Notes |
+| --- | --- | --- |
+| `jira_cloud_url` | `https://dfuture.atlassian.net` | Any link on the site works (`dfuture.atlassian.net/jira`): only the host is used |
+| `jira_cloud_project` | — | Project key or comma-separated list; empty = all |
+
+Set them like the Server fields: terminal `claude` → `/plugin` → Installed → vad4nus → Configure options, or `pluginConfigs."vad4nus@vad4nus".options` in `~/.claude/settings.json`. Restart the server afterwards (a new session).
+
+### Credentials
+
+Cloud takes your Atlassian email and an API token, not a PAT. Create the token at <https://id.atlassian.com/manage-profile/security/api-tokens>, then store it with the email as the Keychain account:
+
+```bash
+security add-generic-password -U -s vad4nus-jira-cloud -a you@example.com -w
+```
+
+The server reads both on every call, so a replaced token works without a restart.
+
+### Differences from Server
+
+- Auth: `Basic email:token` instead of `Bearer PAT`.
+- Issue list: `POST /rest/api/2/search/jql`, paged by `nextPageToken` (Cloud removed `/rest/api/2/search`).
+- Issue, comments, attachments: the same API v2 calls, so descriptions stay wiki markup, not ADF. Attachments redirect to `api.media.atlassian.com`; httpx drops the Authorization header on that cross-origin hop.

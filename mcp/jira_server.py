@@ -7,6 +7,7 @@
 # ]
 # ///
 
+import base64
 import json
 import os
 import re
@@ -18,9 +19,6 @@ from urllib.parse import urlparse
 import httpx
 from mcp.server.fastmcp import FastMCP
 
-mcp = FastMCP("jira-server")
-
-KEYCHAIN_SERVICE = "vad4nus-jira-server"
 PLUGIN_ID = "vad4nus@vad4nus"
 
 
@@ -31,6 +29,13 @@ def setting(name: str) -> str:
     return val
 
 
+# One script, two instances (plugin.json): JIRA_KIND=server (PAT, Bearer) or cloud (email + API token, Basic).
+KIND = "cloud" if setting("JIRA_KIND") == "cloud" else "server"
+CLOUD = KIND == "cloud"
+KEYCHAIN_SERVICE = f"vad4nus-jira-{KIND}"
+mcp = FastMCP(f"jira-{KIND}")
+
+
 def saved_options(settings_path: Path) -> dict:
     try:
         settings = json.loads(settings_path.read_text())
@@ -39,15 +44,30 @@ def saved_options(settings_path: Path) -> dict:
     return settings.get("pluginConfigs", {}).get(PLUGIN_ID, {}).get("options", {})
 
 
-def keychain_token() -> str:
+def keychain(*args: str) -> str:
     try:
         out = subprocess.run(
-            ["/usr/bin/security", "find-generic-password", "-s", KEYCHAIN_SERVICE, "-w"],
+            ["/usr/bin/security", "find-generic-password", "-s", KEYCHAIN_SERVICE, *args],
             capture_output=True, text=True, timeout=10,
         )
     except (OSError, subprocess.SubprocessError):
         return ""
     return out.stdout.strip() if out.returncode == 0 else ""
+
+
+def keychain_account(attributes: str) -> str:
+    m = re.search(r'"acct"<blob>="([^"]*)"', attributes)
+    return m[1] if m else ""
+
+
+def site_root(url: str, cloud: bool) -> str:
+    url = url.strip().rstrip("/")
+    if url and "://" not in url:
+        url = "https://" + url
+    if cloud and url:
+        p = urlparse(url)
+        return f"{p.scheme}://{p.netloc}"  # dfuture.atlassian.net/jira → https://dfuture.atlassian.net
+    return url
 
 
 OPTIONS = saved_options(Path(os.environ.get("CLAUDE_CONFIG_DIR", "~/.claude")).expanduser() / "settings.json")
@@ -57,17 +77,21 @@ def option(key: str, env_name: str) -> str:
     return str(OPTIONS.get(key) or "") or setting(env_name)
 
 
-JIRA_URL = option("jira_server_url", "JIRA_URL").rstrip("/")
-JIRA_PROJECT = option("jira_server_project", "JIRA_PROJECT")
+JIRA_URL = site_root(option(f"jira_{KIND}_url", "JIRA_URL"), CLOUD)
+JIRA_PROJECT = option(f"jira_{KIND}_project", "JIRA_PROJECT")
 JIRA_DOWNLOAD_DIR = os.path.expanduser(option("jira_download_dir", "JIRA_DOWNLOAD_DIR") or "~/Jira")
-NO_TOKEN = (
-    f"Error: no Jira PAT. Store it in the macOS Keychain from your own terminal (hidden prompt): "
-    f"security add-generic-password -U -s {KEYCHAIN_SERVICE} -a jira -w"
-)
-BAD_TOKEN = (
-    f"Jira rejected the PAT (401). Replace it from your own terminal (hidden prompt): "
-    f"security add-generic-password -U -s {KEYCHAIN_SERVICE} -a jira -w"
-)
+if CLOUD:
+    STORE = (
+        f"create an API token at https://id.atlassian.com/manage-profile/security/api-tokens, then store it "
+        f"from your own terminal (hidden prompt), the account being your Atlassian email: "
+        f"security add-generic-password -U -s {KEYCHAIN_SERVICE} -a <your Atlassian email> -w"
+    )
+    NO_TOKEN = f"Error: no Jira Cloud API token. {STORE[0].upper()}{STORE[1:]}"
+    BAD_TOKEN = f"Jira Cloud rejected the email or API token (401). Replace them: {STORE}"
+else:
+    STORE = f"security add-generic-password -U -s {KEYCHAIN_SERVICE} -a jira -w"
+    NO_TOKEN = f"Error: no Jira PAT. Store it in the macOS Keychain from your own terminal (hidden prompt): {STORE}"
+    BAD_TOKEN = f"Jira rejected the PAT (401). Replace it from your own terminal (hidden prompt): {STORE}"
 SPRINT_SCHEMA_SUFFIX = ":gh-sprint"
 
 
@@ -226,41 +250,55 @@ def render_ticket_md(issue: dict, comments: list, saved: list) -> str:
     return "\n".join(lines)
 
 
-def jira_token() -> str:
-    return keychain_token() or setting("JIRA_TOKEN")
+def jira_auth() -> str:
+    """The Authorization header value, or "" when no credential is stored. Read on every call."""
+    token = keychain("-w") or setting("JIRA_TOKEN")
+    if not token:
+        return ""
+    if not CLOUD:
+        return f"Bearer {token}"
+    email = keychain_account(keychain()) or setting("JIRA_EMAIL")
+    if "@" not in email:
+        return ""
+    return "Basic " + base64.b64encode(f"{email}:{token}".encode()).decode()
 
 
-def _headers(token: str) -> dict:
-    return {"Authorization": f"Bearer {token}", "Accept": "application/json"}
+def _headers(auth: str) -> dict:
+    # httpx drops Authorization on a cross-origin redirect (Cloud attachments go to api.media.atlassian.com).
+    return {"Authorization": auth, "Accept": "application/json"}
+
+
+NO_URL = f"Error: jira_{KIND}_url is not configured in the vad4nus plugin settings."
 
 
 @mcp.tool(annotations={"readOnlyHint": True})
 def my_sprint_issues() -> str:
     """List issues assigned to you in the open sprint that are not yet Done."""
     if not JIRA_URL:
-        return "Error: jira_server_url is not configured in the vad4nus plugin settings."
-    token = jira_token()
-    if not token:
+        return NO_URL
+    auth = jira_auth()
+    if not auth:
         return NO_TOKEN
 
     jql = build_jql(JIRA_PROJECT)
     fields = "summary,status,issuetype,priority"
     rows = []
     start = 0
-    total = None
+    page_token = None
 
-    with httpx.Client(headers=_headers(token), follow_redirects=True, timeout=30) as client:
+    with httpx.Client(headers=_headers(auth), follow_redirects=True, timeout=30) as client:
         while True:
-            resp = client.post(
-                f"{JIRA_URL}/rest/api/2/search",
-                json={"jql": jql, "startAt": start, "maxResults": 100, "fields": fields.split(",")},
-            )
+            body = {"jql": jql, "maxResults": 100, "fields": fields.split(",")}
+            if CLOUD:  # Cloud removed /search; /search/jql pages by token and has no total
+                if page_token:
+                    body["nextPageToken"] = page_token
+                resp = client.post(f"{JIRA_URL}/rest/api/2/search/jql", json=body)
+            else:
+                resp = client.post(f"{JIRA_URL}/rest/api/2/search", json={**body, "startAt": start})
             if resp.status_code == 401:
                 return BAD_TOKEN
             resp.raise_for_status()
             data = resp.json()
-            if total is None:
-                total = data["total"]
             for issue in data["issues"]:
                 f = issue["fields"]
                 rows.append({
@@ -271,7 +309,11 @@ def my_sprint_issues() -> str:
                     "summary": f.get("summary", ""),
                 })
             start += len(data["issues"])
-            if start >= total:
+            if CLOUD:
+                page_token = data.get("nextPageToken")
+                if data.get("isLast", True) or not page_token:
+                    break
+            elif start >= data["total"] or not data["issues"]:
                 break
 
     if not rows:
@@ -289,9 +331,9 @@ def my_sprint_issues() -> str:
 def fetch_issue(key: str) -> str:
     """Download a Jira issue with all its attachments to ~/Jira/<host>/<KEY>/."""
     if not JIRA_URL:
-        return "Error: jira_server_url is not configured in the vad4nus plugin settings."
-    token = jira_token()
-    if not token:
+        return NO_URL
+    auth = jira_auth()
+    if not auth:
         return NO_TOKEN
 
     if not re.match(r"^[A-Za-z][A-Za-z0-9_]*-[0-9]+$", key):
@@ -305,7 +347,7 @@ def fetch_issue(key: str) -> str:
 
     partial = target.parent / f"{key}.partial"
 
-    with httpx.Client(headers=_headers(token), follow_redirects=True, timeout=60) as client:
+    with httpx.Client(headers=_headers(auth), follow_redirects=True, timeout=60) as client:
         resp = client.get(f"{JIRA_URL}/rest/api/2/issue/{key}?fields=*all&expand=schema")
         if resp.status_code == 401:
             return BAD_TOKEN
@@ -443,7 +485,15 @@ def _self_test():
     assert open_sprint_names(sprint_issue) == ["W30, Sprint 12", "Next"]
     assert open_sprint_names({"fields": {}}) == []
 
-    os.environ["TEST_UNSET"] = "${user_config.jira_server_project}"
+    assert site_root("dfuture.atlassian.net/jira", True) == "https://dfuture.atlassian.net"
+    assert site_root("https://dfuture.atlassian.net/jira/software/projects/X/boards/1/", True) == "https://dfuture.atlassian.net"
+    assert site_root("https://jira.example.test/ctx/", False) == "https://jira.example.test/ctx"
+    assert site_root("", True) == ""
+    attrs = 'keychain: "/x"\nattributes:\n    "acct"<blob>="me@dfuture.co"\n    "svce"<blob>="vad4nus-jira-cloud"'
+    assert keychain_account(attrs) == "me@dfuture.co"
+    assert keychain_account("") == ""
+
+    os.environ["TEST_UNSET"] ="${user_config.jira_server_project}"
     assert setting("TEST_UNSET") == ""
     del os.environ["TEST_UNSET"]
 
