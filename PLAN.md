@@ -148,7 +148,7 @@ New skill `/vad4nus:ios-testflight <Staging|StagingNext|Prod> <version> (<build>
 ## Phase 15: Jira Cloud — 2026-11-23
 
 - `mcp/jira_server.py` runs twice: `jira-server` and `jira-cloud` (`JIRA_KIND`). Cloud: `jira_cloud_url` (default `https://dfuture.atlassian.net`, only the host is used) and `jira_cloud_project` in userConfig; Basic auth from Keychain `vad4nus-jira-cloud` (account = Atlassian email, password = API token); list via `/rest/api/2/search/jql` with `nextPageToken`. New skill `fetch-cloud-jira-tasks`.
-- Self-test covers `site_root` and the Keychain account parse. Live: no-token message checked against dfuture.atlassian.net; a real list and download need the user's token.
+- Self-test covers `site_root` and the Keychain account parse. Live 2026-11-23: list (DW, 4 issues), DW-4410 (sprint field works on Cloud), DW-3219 with an attachment (media redirect works). The `security -w` prompt cuts input at 128 characters, a Cloud token is 192: store it through `security -i`. Cloud answers a search with a bad token as anonymous (200, no issues), so the list checks `/myself` first.
 
 ## Still open
 
@@ -158,5 +158,4 @@ New skill `/vad4nus:ios-testflight <Staging|StagingNext|Prod> <version> (<build>
 - First real `/vad4nus:ios-run staging-next` run (an iOS build, so only when asked), and one with `--real` (added 2026-10-14: `devicectl` lists connected devices, build with `-allowProvisioningUpdates`, install and launch through `devicectl`, a process check instead of a screenshot).
 - First real `/vad4nus:implement-plan` run with `<finish>`: check that validate-plan is read from the sibling file, the review agent gets the rubric path, and the fix loops stay bounded.
 - First real `/vad4nus:ios-testflight` run. Untested: prod through the CLI, a build number other than 1 (the notification extension hardcodes `CFBundleVersion` 1), and re-uploading an existing version and build.
-- Jira Cloud: first real list and download with a token (attachment redirect to api.media.atlassian.com, sprint field on Cloud).
 - Jira Server fetch: the mid-download interruption check (previous folder survives) is not exercised yet.

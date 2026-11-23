@@ -83,8 +83,9 @@ JIRA_DOWNLOAD_DIR = os.path.expanduser(option("jira_download_dir", "JIRA_DOWNLOA
 if CLOUD:
     STORE = (
         f"create an API token at https://id.atlassian.com/manage-profile/security/api-tokens, then store it "
-        f"from your own terminal (hidden prompt), the account being your Atlassian email: "
-        f"security add-generic-password -U -s {KEYCHAIN_SERVICE} -a <your Atlassian email> -w"
+        f"from your own terminal, your Atlassian email as the account. Not with the -w prompt: it cuts the "
+        f"token at 128 characters. Instead: read -rs \"T?API token: \" && printf 'add-generic-password -U "
+        f"-s {KEYCHAIN_SERVICE} -a <your Atlassian email> -w \"%s\"\\n' \"$T\" | security -i; unset T"
     )
     NO_TOKEN = f"Error: no Jira Cloud API token. {STORE[0].upper()}{STORE[1:]}"
     BAD_TOKEN = f"Jira Cloud rejected the email or API token (401). Replace them: {STORE}"

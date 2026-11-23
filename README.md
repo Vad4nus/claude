@@ -117,10 +117,10 @@ Set them like the Server fields: terminal `claude` → `/plugin` → Installed �
 Cloud takes your Atlassian email and an API token, not a PAT. Create the token at <https://id.atlassian.com/manage-profile/security/api-tokens>, then store it with the email as the Keychain account:
 
 ```bash
-security add-generic-password -U -s vad4nus-jira-cloud -a you@example.com -w
+read -rs "T?API token: " && printf 'add-generic-password -U -s vad4nus-jira-cloud -a you@example.com -w "%s"\n' "$T" | security -i; unset T
 ```
 
-The server reads both on every call, so a replaced token works without a restart.
+Not `security add-generic-password … -w` with its hidden prompt: the prompt keeps only the first 128 characters, and a Cloud token is about 192, so Jira answers 401. Piping the command into `security -i` keeps the token whole and out of the process list. The server reads both on every call, so a replaced token works without a restart.
 
 ### Differences from Server
 
