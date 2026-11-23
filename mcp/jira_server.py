@@ -287,6 +287,9 @@ def my_sprint_issues() -> str:
     page_token = None
 
     with httpx.Client(headers=_headers(auth), follow_redirects=True, timeout=30) as client:
+        # Cloud answers a search with a bad token as anonymous: 200 and no issues. Check who we are first.
+        if CLOUD and client.get(f"{JIRA_URL}/rest/api/2/myself").status_code == 401:
+            return BAD_TOKEN
         while True:
             body = {"jql": jql, "maxResults": 100, "fields": fields.split(",")}
             if CLOUD:  # Cloud removed /search; /search/jql pages by token and has no total
